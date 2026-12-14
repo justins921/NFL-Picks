@@ -1,5 +1,5 @@
 import "server-only";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { gameSnapshots, games as gamesTable } from "@/db/schema";
 import { isLocked } from "../lock";
@@ -187,6 +187,31 @@ export async function getWeekSlate(season: number, seasonType: number, week: num
   }
 
   return slate;
+}
+
+/**
+ * Standings grade off the cached game rows, and a cached row only moves when
+ * somebody loads that week's slate. A Monday nighter nobody reopens after the
+ * final whistle would otherwise sit unfinished in the cache for the rest of
+ * the season, holding its picks at "pending" forever. This finds every week
+ * with a game that has kicked off but is not marked final in the cache and
+ * reloads just those weeks from ESPN, so results settle on their own the
+ * next time any page that shows records is opened.
+ */
+export async function refreshStaleWeeks(season: number, seasonType: number): Promise<void> {
+  const rows = await db
+    .select({ week: gamesTable.week, kickoff: gamesTable.kickoff, completed: gamesTable.completed })
+    .from(gamesTable)
+    .where(and(eq(gamesTable.season, season), eq(gamesTable.seasonType, seasonType)));
+
+  const now = Date.now();
+  const staleWeeks = [
+    ...new Set(rows.filter((r) => !r.completed && new Date(r.kickoff).getTime() <= now).map((r) => r.week)),
+  ].sort((a, b) => a - b);
+
+  for (const week of staleWeeks) {
+    await getWeekSlate(season, seasonType, week);
+  }
 }
 
 export { isLocked } from "../lock";

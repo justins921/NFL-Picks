@@ -9,7 +9,7 @@ import { db } from "@/db";
 import { games as gamesTable } from "@/db/schema";
 import { getCurrentUser, hasFamilyAccess } from "@/lib/auth";
 import { WEEKS_IN_REGULAR_SEASON } from "@/lib/constants";
-import { getCurrentWeek, getWeekSlate, isLocked, REGULAR_SEASON } from "@/lib/espn/season";
+import { getCurrentWeek, getWeekSlate, isLocked, refreshStaleWeeks, REGULAR_SEASON } from "@/lib/espn/season";
 import { formatKickoff } from "@/lib/format";
 import { getPicksForWeek, getStandings, gradePick, type PickResult } from "@/lib/picks";
 
@@ -59,6 +59,7 @@ export default async function MyPicksPage({
     .where(and(eq(gamesTable.season, season), eq(gamesTable.seasonType, REGULAR_SEASON), eq(gamesTable.week, week)));
   const cachedById = new Map(cached.map((g) => [g.id, g]));
 
+  await refreshStaleWeeks(season, REGULAR_SEASON);
   const standings = await getStandings(season, REGULAR_SEASON);
   const me = standings.find((r) => r.userId === user.id);
   const weekRecord = me?.weeklyRecords.find((w) => w.week === week);

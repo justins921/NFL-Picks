@@ -6,7 +6,7 @@ import { GameCard } from "@/components/GameCard";
 import { Header } from "@/components/Header";
 import { WeekSelector } from "@/components/WeekSelector";
 import { hasFamilyAccess, getCurrentUser } from "@/lib/auth";
-import { getCurrentWeek, getWeekSlate, isLocked, REGULAR_SEASON } from "@/lib/espn/season";
+import { getCurrentWeek, getWeekSlate, isLocked, refreshStaleWeeks, REGULAR_SEASON } from "@/lib/espn/season";
 import { centralDayKey, formatDayHeading } from "@/lib/format";
 import {
   getFamilyPicksForLockedGames,
@@ -68,6 +68,7 @@ async function loadWeek(season: number, week: number, userId: number) {
     });
   }
 
+  await refreshStaleWeeks(season, REGULAR_SEASON);
   const standings = await getStandings(season, REGULAR_SEASON);
 
   return { slate, pickByGame, cachedById, standings, revealedByGame, progress };

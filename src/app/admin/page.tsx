@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { removeMember, signOut, toggleAdmin } from "@/app/actions";
 import { getCurrentUser, hasFamilyAccess } from "@/lib/auth";
-import { getCurrentWeek, REGULAR_SEASON } from "@/lib/espn/season";
+import { getCurrentWeek, refreshStaleWeeks, REGULAR_SEASON } from "@/lib/espn/season";
 import { getStandings } from "@/lib/picks";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,7 @@ export default async function AdminPage() {
   if (!user.isAdmin) redirect("/");
 
   const current = await getCurrentWeek();
+  await refreshStaleWeeks(current.season, REGULAR_SEASON);
   const rows = await getStandings(current.season, REGULAR_SEASON);
   const me = rows.find((r) => r.userId === user.id);
 

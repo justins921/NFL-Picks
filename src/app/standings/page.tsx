@@ -3,7 +3,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { Header } from "@/components/Header";
 import { StandingsTable } from "@/components/StandingsTable";
 import { getCurrentUser, hasFamilyAccess } from "@/lib/auth";
-import { getCurrentWeek, REGULAR_SEASON } from "@/lib/espn/season";
+import { getCurrentWeek, refreshStaleWeeks, REGULAR_SEASON } from "@/lib/espn/season";
 import { getStandings } from "@/lib/picks";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +14,7 @@ export default async function StandingsPage() {
   if (!user) redirect("/login");
 
   const current = await getCurrentWeek();
+  await refreshStaleWeeks(current.season, REGULAR_SEASON);
   const rows = await getStandings(current.season, REGULAR_SEASON);
   const me = rows.find((r) => r.userId === user.id);
 
