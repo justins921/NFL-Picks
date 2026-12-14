@@ -9,7 +9,7 @@ import { users } from "@/db/schema";
 import { removeMember, signOut, toggleAdmin } from "@/app/actions";
 import { getCurrentUser, hasFamilyAccess } from "@/lib/auth";
 import { getCurrentWeek, refreshStaleWeeks, REGULAR_SEASON } from "@/lib/espn/season";
-import { getStandings } from "@/lib/picks";
+import { auditSeason, getStandings } from "@/lib/picks";
 
 export const dynamic = "force-dynamic";
 // Filling a whole season walks every week and may need the closing line for
@@ -25,6 +25,7 @@ export default async function AdminPage() {
   const current = await getCurrentWeek();
   await refreshStaleWeeks(current.season, REGULAR_SEASON);
   const rows = await getStandings(current.season, REGULAR_SEASON);
+  const audit = await auditSeason(current.season, REGULAR_SEASON);
   const me = rows.find((r) => r.userId === user.id);
 
   const [active, inactive] = await Promise.all([
@@ -56,6 +57,41 @@ export default async function AdminPage() {
             missed a kickoff. It never changes a pick someone made.
           </p>
           <BackfillButton />
+        </section>
+
+        <section className="mt-4 rounded-2xl border border-line bg-surface/60 p-4">
+          <h2 className="mb-1 text-sm font-bold">Records audit</h2>
+          {audit.ok ? (
+            <p className="text-xs text-win">
+              Records check out: {audit.completedGames} games played, and every record in the standings adds up to
+              them.
+            </p>
+          ) : (
+            <p className="mb-2 text-xs text-loss">
+              {audit.problems.length} problem{audit.problems.length === 1 ? "" : "s"} against {audit.completedGames}{" "}
+              games played:
+            </p>
+          )}
+          {audit.problems.length > 0 ? (
+            <ul className="mb-2 list-disc space-y-1 pl-4 text-xs text-muted">
+              {audit.problems.map((f, i) => (
+                <li key={i}>
+                  <span className="font-semibold">{f.name}</span>
+                  {f.week ? ` · Week ${f.week}` : ""}: {f.detail}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {audit.notes.length > 0 ? (
+            <ul className="list-disc space-y-1 pl-4 text-xs text-muted">
+              {audit.notes.map((f, i) => (
+                <li key={i}>
+                  <span className="font-semibold">{f.name}</span>
+                  {f.week ? ` · Week ${f.week}` : ""}: {f.detail}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </section>
 
         <section className="mt-4 rounded-2xl border border-line bg-surface/60 p-4">

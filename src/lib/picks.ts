@@ -286,3 +286,105 @@ export async function getStandings(season: number, seasonType: number): Promise<
 
   return rows.sort(streakLabelSort);
 }
+
+export interface AuditFinding {
+  name: string;
+  week: number | null;
+  detail: string;
+}
+
+export interface SeasonAudit {
+  /** Games marked final in the cache. Every record should account for these. */
+  completedGames: number;
+  ok: boolean;
+  /** Real discrepancies: a record does not add up and should not. */
+  problems: AuditFinding[];
+  /** Explained gaps, e.g. someone joined mid-season and was never backfilled. */
+  notes: AuditFinding[];
+}
+
+/**
+ * Cross-checks the standings against the games actually played.
+ *
+ * Everybody carries a full slate — missed kickoffs are auto-filled — so for
+ * every completed game, every member who was in the league when it kicked
+ * off should have exactly one graded pick. If the wins, losses and pushes
+ * for a person do not add up to the completed games since they joined, the
+ * audit says who, which week, and by how much, instead of the numbers just
+ * quietly being wrong.
+ */
+export async function auditSeason(season: number, seasonType: number): Promise<SeasonAudit> {
+  const [allUsers, allPicks, allGames] = await Promise.all([
+    db.select().from(users).where(eq(users.active, true)),
+    db
+      .select()
+      .from(picksTable)
+      .where(and(eq(picksTable.season, season), eq(picksTable.seasonType, seasonType))),
+    db
+      .select()
+      .from(gamesTable)
+      .where(and(eq(gamesTable.season, season), eq(gamesTable.seasonType, seasonType))),
+  ]);
+
+  const gameById = new Map(allGames.map((g) => [g.id, g]));
+  const completedGames = allGames.filter((g) => g.completed && g.winnerTeamId);
+  const problems: AuditFinding[] = [];
+  const notes: AuditFinding[] = [];
+
+  // A finished game with no winner recorded can never grade its picks.
+  for (const g of allGames) {
+    if (g.completed && !g.winnerTeamId) {
+      problems.push({
+        name: "League",
+        week: g.week,
+        detail: `${g.awayAbbr} @ ${g.homeAbbr} is marked final but has no winner recorded, so its picks cannot grade.`,
+      });
+    }
+  }
+
+  for (const u of allUsers) {
+    const mine = allPicks.filter((p) => p.userId === u.id);
+
+    // Picks pointing at a game the cache does not know about grade as
+    // pending forever and inflate nothing — flag them rather than hide them.
+    for (const p of mine) {
+      if (!gameById.has(p.gameId)) {
+        problems.push({
+          name: u.name,
+          week: p.week,
+          detail: `Has a pick on a game that is not in the schedule cache, so it can never grade.`,
+        });
+      }
+    }
+
+    const weeks = [...new Set(completedGames.map((g) => g.week))].sort((a, b) => a - b);
+    for (const week of weeks) {
+      const played = completedGames.filter((g) => g.week === week);
+      const decided = mine.filter((p) => {
+        if (p.week !== week) return false;
+        const game = gameById.get(p.gameId);
+        return game ? gradePick(p.pickedTeamId, game) !== "pending" : false;
+      }).length;
+      if (decided === played.length) continue;
+
+      const shortfall = played.length - decided;
+      const beforeJoining = played.filter((g) => g.kickoff < u.createdAt).length;
+      const unexplained = shortfall - Math.min(shortfall, beforeJoining);
+      if (unexplained > 0) {
+        problems.push({
+          name: u.name,
+          week,
+          detail: `Record accounts for ${decided} of ${played.length} games played in Week ${week}; ${unexplained} graded pick${unexplained === 1 ? " is" : "s are"} missing.`,
+        });
+      } else if (shortfall > 0) {
+        notes.push({
+          name: u.name,
+          week,
+          detail: `Short ${shortfall} game${shortfall === 1 ? "" : "s"} in Week ${week}, all from before they joined. The backfill above covers this if you want it to.`,
+        });
+      }
+    }
+  }
+
+  return { completedGames: completedGames.length, ok: problems.length === 0, problems, notes };
+}
